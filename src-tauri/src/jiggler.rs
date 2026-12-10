@@ -7,9 +7,8 @@ use std::time::Duration;
 use winapi::shared::minwindef::{DWORD, UINT};
 use winapi::shared::windef::POINT;
 use winapi::um::sysinfoapi::GetTickCount;
-use winapi::um::winbase::{
-    SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
-};
+use winapi::um::winbase::SetThreadExecutionState;
+use winapi::um::winnt::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED};
 use winapi::um::winuser::{
     CloseDesktop, GetCursorPos, GetLastInputInfo, OpenInputDesktop, SendInput, SetCursorPos,
     DESKTOP_SWITCHDESKTOP, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -60,7 +59,7 @@ fn mouse_move(dx: i32, dy: i32) -> INPUT {
     let mut input: INPUT = unsafe { std::mem::zeroed() };
     input.type_ = INPUT_MOUSE;
     unsafe {
-        input.u.mi = MOUSEINPUT {
+        *input.u.mi_mut() = MOUSEINPUT {
             dx,
             dy,
             mouseData: 0,
@@ -76,7 +75,7 @@ fn key_input(vk: u16, flags: u32) -> INPUT {
     let mut input: INPUT = unsafe { std::mem::zeroed() };
     input.type_ = INPUT_KEYBOARD;
     unsafe {
-        input.u.ki = KEYBDINPUT {
+        *input.u.ki_mut() = KEYBDINPUT {
             wVk: vk,
             wScan: 0,
             dwFlags: flags,
