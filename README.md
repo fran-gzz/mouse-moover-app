@@ -25,6 +25,25 @@ de notificación (bandeja del sistema).
 
 La configuración se guarda en `%APPDATA%\com.frangzz.mousemoover\config.json`.
 
+## Tooltip
+
+Al pasar el mouse por el icono se muestra el estado y los contadores:
+
+```
+Mouse Moover — Activo
+Inactividad: 87s / 120s
+Movimientos: 12
+Fallos: 0
+Último: 14:32:10
+```
+
+## Ubicación del icono
+
+El icono es **monocromo** (contorno blanco o negro según el tema de Windows).
+En Windows 11 puede arrancar en el desbordamiento (`^`) del área de
+notificación. Arrastralo una vez a la barra, junto a wifi/volumen y el reloj,
+para fijarlo; Windows lo recuerda.
+
 ## Cómo funciona
 
 - Un hilo en segundo plano revisa la inactividad cada segundo.

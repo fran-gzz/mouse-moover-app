@@ -6,18 +6,44 @@ mod jiggler;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use chrono::Local;
 use tauri::{
     image::Image,
     menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, SubmenuBuilder},
-    tray::TrayIconBuilder,
+    tray::{TrayIcon, TrayIconBuilder},
     AppHandle, Manager,
 };
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
+use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+use winreg::RegKey;
 
 use config::{Config, Method};
 
+#[derive(Default)]
+struct Stats {
+    movimientos: u64,
+    fallos: u64,
+    ultimo: Option<String>,
+}
+
 struct AppState {
     config: Mutex<Config>,
+    stats: Mutex<Stats>,
+    tray: Mutex<Option<TrayIcon<tauri::Wry>>>,
+}
+
+fn system_uses_light_theme() -> bool {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    match hkcu.open_subkey_with_flags(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        KEY_READ,
+    ) {
+        Ok(key) => key
+            .get_value::<u32, _>("SystemUsesLightTheme")
+            .map(|v| v == 1)
+            .unwrap_or(false),
+        Err(_) => false,
+    }
 }
 
 fn apply_autostart(app: &AppHandle, enabled: bool) {
@@ -29,15 +55,20 @@ fn apply_autostart(app: &AppHandle, enabled: bool) {
     };
 }
 
+fn build_tooltip(enabled: bool, stats: &Stats, idle: u64, threshold: u64) -> String {
+    let estado = if enabled { "Activo" } else { "Pausado" };
+    let ultimo = stats.ultimo.clone().unwrap_or_else(|| "--:--:--".to_string());
+    format!(
+        "Mouse Moover — {}\nInactividad: {}s / {}s\nMovimientos: {}\nFallos: {}\nÚltimo: {}",
+        estado, idle, threshold, stats.movimientos, stats.fallos, ultimo
+    )
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .setup(|app| {
             let initial = config::load(app.handle());
-            app.manage(AppState {
-                config: Mutex::new(initial.clone()),
-            });
-
             apply_autostart(app.handle(), initial.autostart);
 
             let toggle = CheckMenuItemBuilder::with_id("toggle", "Activo")
@@ -102,6 +133,12 @@ fn main() {
                 .item(&quit)
                 .build()?;
 
+            let icon_bytes: &[u8] = if system_uses_light_theme() {
+                &include_bytes!("../icons/tray_black.png")[..]
+            } else {
+                &include_bytes!("../icons/tray_white.png")[..]
+            };
+
             let toggle_c = toggle.clone();
             let idle_c = idle_items.clone();
             let mouse_c = m_mouse.clone();
@@ -110,8 +147,8 @@ fn main() {
             let screen_c = screen.clone();
             let autostart_c = autostart.clone();
 
-            TrayIconBuilder::new()
-                .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
+            let tray = TrayIconBuilder::new()
+                .icon(Image::from_bytes(icon_bytes)?)
                 .tooltip("Mouse Moover")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
@@ -172,6 +209,12 @@ fn main() {
                 })
                 .build(app)?;
 
+            app.manage(AppState {
+                config: Mutex::new(initial),
+                stats: Mutex::new(Stats::default()),
+                tray: Mutex::new(Some(tray)),
+            });
+
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 let state = handle.state::<AppState>();
@@ -180,24 +223,52 @@ fn main() {
                     Err(_) => break,
                 };
 
+                let mut idle = jiggler::idle_seconds();
+
                 if enabled {
                     jiggler::set_execution_state(keep);
-                    if !jiggler::session_locked() && jiggler::idle_seconds() >= threshold {
-                        match method {
-                            Method::Mouse => {
-                                jiggler::jiggle();
-                            }
-                            Method::Tecla => {
-                                jiggler::press_f15();
-                            }
+                    if idle >= threshold && !jiggler::session_locked() {
+                        let ok = match method {
+                            Method::Mouse => jiggler::jiggle(),
+                            Method::Tecla => jiggler::press_f15(),
                             Method::Ambos => {
-                                jiggler::jiggle();
-                                jiggler::press_f15();
+                                let a = jiggler::jiggle();
+                                let b = jiggler::press_f15();
+                                a || b
+                            }
+                        };
+
+                        std::thread::sleep(Duration::from_millis(150));
+                        let after = jiggler::idle_seconds();
+                        let effective = ok && after < 5;
+
+                        if let Ok(mut stats) = state.stats.lock() {
+                            if effective {
+                                stats.movimientos += 1;
+                                stats.ultimo =
+                                    Some(Local::now().format("%H:%M:%S").to_string());
+                            } else {
+                                stats.fallos += 1;
                             }
                         }
+
+                        idle = after;
                     }
                 } else {
                     jiggler::release_execution_state();
+                }
+
+                let tooltip = match state.stats.lock() {
+                    Ok(stats) => build_tooltip(enabled, &stats, idle, threshold),
+                    Err(_) => format!(
+                        "Mouse Moover — {}",
+                        if enabled { "Activo" } else { "Pausado" }
+                    ),
+                };
+                if let Ok(tray) = state.tray.lock() {
+                    if let Some(tray) = tray.as_ref() {
+                        let _ = tray.set_tooltip(Some(&tooltip));
+                    }
                 }
 
                 std::thread::sleep(Duration::from_millis(1000));
