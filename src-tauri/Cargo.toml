@@ -1,6 +1,6 @@
 [package]
 name = "mouse-moover"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Tray app that keeps Windows awake during inactivity"
 authors = ["Franco Gonzalez"]
