@@ -1,0 +1,7 @@
+# Build output
+/src-tauri/target
+**/node_modules
+package-lock.json
+
+# Logs
+*.log

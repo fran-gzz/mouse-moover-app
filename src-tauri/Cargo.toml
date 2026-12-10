@@ -1,0 +1,32 @@
+[package]
+name = "mouse-moover"
+version = "0.1.0"
+edition = "2021"
+description = "Tray app that keeps Windows awake during inactivity"
+authors = ["Franco Gonzalez"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = [
+  "winuser",
+  "winbase",
+  "sysinfoapi",
+  "minwindef",
+  "windef",
+  "basetsd",
+  "winnt",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
